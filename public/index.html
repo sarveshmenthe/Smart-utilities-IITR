@@ -1,43 +1,98 @@
-<!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <link rel="icon" href="%PUBLIC_URL%/favicon.ico" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#000000" />
-    <meta
-      name="description"
-      content="Web site created using create-react-app"
-    />
-    <link rel="apple-touch-icon" href="%PUBLIC_URL%/logo192.png" />
-    <!--
-      manifest.json provides metadata used when your web app is installed on a
-      user's mobile device or desktop. See https://developers.google.com/web/fundamentals/web-app-manifest/
-    -->
-    <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
-    <!--
-      Notice the use of %PUBLIC_URL% in the tags above.
-      It will be replaced with the URL of the `public` folder during the build.
-      Only files inside the `public` folder can be referenced from the HTML.
+import React, { useEffect, useState } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import "leaflet-routing-machine/dist/leaflet-routing-machine.css";
+import "leaflet-routing-machine";
+import "leaflet-control-geocoder";
+import axios from "axios";
 
-      Unlike "/favicon.ico" or "favicon.ico", "%PUBLIC_URL%/favicon.ico" will
-      work correctly both with client-side routing and a non-root public URL.
-      Learn how to configure a non-root public URL by running `npm run build`.
-    -->
-    <title>React App</title>
-  </head>
-  <body>
-    <noscript>You need to enable JavaScript to run this app.</noscript>
-    <div id="root"></div>
-    <!--
-      This HTML file is a template.
-      If you open it directly in the browser, you will see an empty page.
+const MapPage = () => {
+  const [loggedIn, setLoggedIn] = useState(false);
+  const [studentId, setStudentId] = useState("");
+  const [password, setPassword] = useState("");
 
-      You can add webfonts, meta tags, or analytics to this file.
-      The build step will place the bundled scripts into the <body> tag.
+  useEffect(() => {
+    if (loggedIn) initMap();
+  }, [loggedIn]);
 
-      To begin the development, run `npm start` or `yarn start`.
-      To create a production bundle, use `npm run build` or `yarn build`.
-    -->
-  </body>
-</html>
+  const handleLogin = async () => {
+    try {
+      const res = await axios.post("http://localhost:5000/api/auth/login", {
+        studentId,
+        password,
+      });
+      localStorage.setItem("token", res.data.token);
+      setLoggedIn(true);
+    } catch (err) {
+      alert("Login failed: " + err.response?.data?.error || err.message);
+    }
+  };
+
+  const initMap = () => {
+    const map = L.map("map").setView([29.865, 77.896], 15);
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "© OpenStreetMap",
+    }).addTo(map);
+
+    navigator.geolocation.getCurrentPosition((pos) => {
+      const userMarker = L.marker([pos.coords.latitude, pos.coords.longitude])
+        .addTo(map)
+        .bindPopup("📍 You are here")
+        .openPopup();
+      map.setView([pos.coords.latitude, pos.coords.longitude], 16);
+    });
+
+    // Search bar
+    L.Control.geocoder({
+      defaultMarkGeocode: false,
+    })
+      .on("markgeocode", function (e) {
+        const latlng = e.geocode.center;
+        L.marker(latlng).addTo(map).bindPopup(e.geocode.name).openPopup();
+        if (window.confirm(`Show route to ${e.geocode.name}?`)) {
+          showRoute(map, latlng.lat, latlng.lng);
+        }
+      })
+      .addTo(map);
+  };
+
+  const showRoute = (map, destLat, destLng) => {
+    navigator.geolocation.getCurrentPosition((pos) => {
+      const start = L.latLng(pos.coords.latitude, pos.coords.longitude);
+      const end = L.latLng(destLat, destLng);
+      L.Routing.control({
+        waypoints: [start, end],
+        routeWhileDragging: true,
+      }).addTo(map);
+    });
+  };
+
+  return (
+    <div>
+      {!loggedIn ? (
+        <div style={{ padding: "20px", textAlign: "center" }}>
+          <h2>Student Login</h2>
+          <input
+            type="text"
+            placeholder="Student ID"
+            value={studentId}
+            onChange={(e) => setStudentId(e.target.value)}
+          />
+          <input
+            type="password"
+            placeholder="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <button onClick={handleLogin}>Login</button>
+        </div>
+      ) : (
+        <div id="map" style={{ height: "100vh" }}></div>
+      )}
+    </div>
+  );
+};
+
+export default MapPage;
